@@ -276,6 +276,8 @@ function ExpenseTabs({ expenses, monthSpending, spending, transfers = [], payche
     ...Object.fromEntries(Object.entries(groups).map(([key, value]) => [key, value.length])),
     spending: periodSpending.length,
   };
+  const visibleTabs = TABS.filter((item) => item.id === "spending" || counts[item.id] > 0);
+  const activeId = visibleTabs.some((item) => item.id === tab) ? tab : visibleTabs[0].id;
   const tags = collectTags([expenses, spending]);
   const selectedTag = tags.find((tag) => tag.id === tagId) || null;
 
@@ -290,14 +292,14 @@ function ExpenseTabs({ expenses, monthSpending, spending, transfers = [], payche
 
   const listed = selectedTag
     ? expenses.filter((expense) => hasTag(expense, selectedTag.id))
-    : groups[tab] || [];
+    : groups[activeId] || [];
   const taggedSpending = selectedTag ? spending.filter((item) => hasTag(item, selectedTag.id)) : [];
   const activeFrequency = scheduleInList(listed, frequency);
   const visible = filterByFrequency(listed, activeFrequency);
   const frequencyLabel =
     EXPENSE_FREQUENCIES.find((item) => item.value === activeFrequency)?.label.toLowerCase() || "";
-  const showFilters = tab !== "spending" || selectedTag;
-  const activeTab = TABS.find((item) => item.id === tab);
+  const showFilters = activeId !== "spending" || selectedTag;
+  const activeTab = TABS.find((item) => item.id === activeId);
 
   return (
     <section aria-label="Expenses" className="min-w-0 space-y-4">
@@ -306,8 +308,8 @@ function ExpenseTabs({ expenses, monthSpending, spending, transfers = [], payche
         aria-label="Expense type"
         className="scroll-strip -mx-4 flex gap-1 overflow-x-auto border-b border-line px-4 sm:mx-0 sm:px-0"
       >
-        {TABS.map((item) => {
-          const selected = !selectedTag && tab === item.id;
+        {visibleTabs.map((item) => {
+          const selected = !selectedTag && activeId === item.id;
           return (
             <button
               key={item.id}
@@ -326,10 +328,10 @@ function ExpenseTabs({ expenses, monthSpending, spending, transfers = [], payche
         })}
       </div>
 
-      {(showFilters || tags.length > 0 || (tab === "spending" && periods.length > 0)) && (
+      {(showFilters || tags.length > 0 || (activeId === "spending" && periods.length > 0)) && (
         <Toolbar
           filters={
-            !selectedTag && tab === "spending" && periods.length > 0 ? (
+            !selectedTag && activeId === "spending" && periods.length > 0 ? (
               <PayPeriodSelect periods={periods} value={periodKey} onChange={setPeriodKey} />
             ) : (
               showFilters && (
@@ -386,9 +388,9 @@ function ExpenseTabs({ expenses, monthSpending, spending, transfers = [], payche
           </>
         )}
 
-        {!selectedTag && tab === "creditCards" && <CreditUtilization cards={groups.creditCards} />}
+        {!selectedTag && activeId === "creditCards" && <CreditUtilization cards={groups.creditCards} />}
 
-        {!selectedTag && tab !== "spending" && (
+        {!selectedTag && activeId !== "spending" && (
           <>
             {listed.length > 0 && visible.length === 0 ? (
               <p className="text-sm text-muted">No {frequencyLabel} expenses.</p>
@@ -401,7 +403,7 @@ function ExpenseTabs({ expenses, monthSpending, spending, transfers = [], payche
                 empty={activeTab?.empty}
               />
             )}
-            {tab === "apps" && (
+            {activeId === "apps" && (
               <TransferList
                 transfers={transfers}
                 expenses={expenses}
@@ -412,7 +414,7 @@ function ExpenseTabs({ expenses, monthSpending, spending, transfers = [], payche
           </>
         )}
 
-        {!selectedTag && tab === "spending" && (
+        {!selectedTag && activeId === "spending" && (
           <SpendingLog
             items={periodSpending}
             onChanged={onChanged}

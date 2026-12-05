@@ -28,7 +28,9 @@ function paycheckRows(split) {
     barClass: row.barClass,
   })).filter((row) => row.amount > 0);
 
-  return [...payments, { name: "Spending", amount: split.spending, barClass: "bg-muted" }];
+  const rows = [...payments, { name: "Spending", amount: split.spending, barClass: "bg-muted" }];
+  if (split.sent > 0) rows.push({ name: "Sent", amount: split.sent, barClass: "bg-clay" });
+  return rows;
 }
 
 function categoryPeriods(paycheck, spending) {
