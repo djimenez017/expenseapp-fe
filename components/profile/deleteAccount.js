@@ -1,6 +1,10 @@
 import React, { useState } from "react";
 import { useRouter } from "next/router";
 import { supabase } from "../lib/supabase";
+import { SettingsGroup, SettingsRow } from "./settingsGroup";
+
+const confirmField =
+  "mt-1 w-full bg-transparent py-1 text-[15px] font-normal text-ink outline-none placeholder:text-muted";
 
 export default function DeleteAccount({ email }) {
   const router = useRouter();
@@ -49,56 +53,73 @@ export default function DeleteAccount({ email }) {
   };
 
   return (
-    <section className="panel border-danger/40">
-      <h2 className="text-lg font-semibold">Delete account</h2>
-      <p className="mt-2 text-muted">
-        This removes your login, paycheck, bills, subscriptions, loans, and spending.
-        Nothing is kept, and it cannot be undone.
-      </p>
+    <SettingsGroup footer="This removes your login, paycheck, bills, subscriptions, loans, and spending. Nothing is kept, and it cannot be undone.">
       {!open ? (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center rounded-full border border-danger px-5 py-2.5 font-bold sm:w-auto text-danger transition hover:bg-danger hover:text-white"
-        >
-          Delete account
-        </button>
-      ) : (
-        <form onSubmit={removeAccount} className="mt-4" autoComplete="off">
-          <label htmlFor="confirmEmail" className="mb-4 block text-sm font-bold text-muted">
-            Type {email} to confirm
-            <input
-              id="confirmEmail"
-              type="email"
-              value={confirmEmail}
-              onChange={(event) => setConfirmEmail(event.target.value)}
-              placeholder={email}
-              required
-              className="mt-1 w-full rounded-2xl border border-line bg-white px-4 py-3 text-base font-normal text-ink outline-none focus:border-danger"
-            />
-          </label>
-          <label htmlFor="confirmPassword" className="mb-4 block text-sm font-bold text-muted">
-            Password
-            <input
-              id="confirmPassword"
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete="current-password"
-              required
-              className="mt-1 w-full rounded-2xl border border-line bg-white px-4 py-3 text-base font-normal text-ink outline-none focus:border-danger"
-            />
-          </label>
-          {error && <p className="mb-3 text-sm text-danger">{error}</p>}
+        <SettingsRow>
           <button
-            type="submit"
-            disabled={working}
-            className="inline-flex w-full items-center justify-center rounded-full bg-danger px-5 py-3 font-bold text-white transition hover:bg-ink disabled:opacity-60"
+            type="button"
+            onClick={() => setOpen(true)}
+            className="flex min-h-12 w-full items-center px-4 text-[15px] font-semibold text-danger transition hover:bg-paper"
           >
-            {working ? "Deleting account…" : "Delete account forever"}
+            Delete account
           </button>
+        </SettingsRow>
+      ) : (
+        <form onSubmit={removeAccount} autoComplete="off">
+          <SettingsRow>
+            <label htmlFor="confirmEmail" className="block px-4 py-2.5 text-sm font-semibold text-muted">
+              Type {email} to confirm
+              <input
+                id="confirmEmail"
+                type="email"
+                value={confirmEmail}
+                onChange={(event) => setConfirmEmail(event.target.value)}
+                required
+                className={confirmField}
+              />
+            </label>
+          </SettingsRow>
+          <SettingsRow>
+            <label htmlFor="confirmPassword" className="block px-4 py-2.5 text-sm font-semibold text-muted">
+              Password
+              <input
+                id="confirmPassword"
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="current-password"
+                required
+                className={confirmField}
+              />
+            </label>
+          </SettingsRow>
+          {error && <p className="px-4 py-2 text-sm text-danger">{error}</p>}
+          <SettingsRow>
+            <button
+              type="button"
+              disabled={working}
+              onClick={() => {
+                setOpen(false);
+                setConfirmEmail("");
+                setPassword("");
+                setError("");
+              }}
+              className="flex min-h-12 w-full items-center justify-center px-4 text-[15px] font-semibold text-ink transition hover:bg-paper disabled:opacity-60"
+            >
+              Cancel
+            </button>
+          </SettingsRow>
+          <SettingsRow>
+            <button
+              type="submit"
+              disabled={working}
+              className="flex min-h-12 w-full items-center justify-center px-4 text-[15px] font-semibold text-danger transition hover:bg-paper disabled:opacity-60"
+            >
+              {working ? "Deleting account…" : "Delete account forever"}
+            </button>
+          </SettingsRow>
         </form>
       )}
-    </section>
+    </SettingsGroup>
   );
 }

@@ -4,6 +4,7 @@ import ExpenseRow from "./expenses/expenseCard";
 import Loading from "./UI/Loading";
 import PaycheckSummary from "./dashboard/paycheckSummary";
 import SpendingLog from "./dashboard/spendingLog";
+import TransferList from "./dashboard/transferList";
 import { supabase } from "./lib/supabase";
 import {
   dueThisMonth,
@@ -23,13 +24,14 @@ import {
   filterByFrequency,
   formatUtilization,
 } from "./lib/expenseOptions";
-import { collectTags, hasTag, loadExpenses, loadSpending } from "./lib/tags";
+import { collectTags, hasTag, loadExpenses, loadSpending, loadTransfers } from "./lib/tags";
 
 const TABS = [
   { id: "subscriptions", label: "Subscriptions", empty: "Nothing renews this month." },
   { id: "bills", label: "Bills", empty: "No bills yet." },
   { id: "loans", label: "Loans", empty: "No loans yet." },
   { id: "creditCards", label: "Credit cards", empty: "No credit cards yet." },
+  { id: "apps", label: "Apps", empty: "No payment apps yet." },
   { id: "spending", label: "Spending" },
 ];
 
@@ -44,7 +46,7 @@ function EmptyList({ text }) {
   );
 }
 
-function ExpenseList({ expenses, onChanged, onTagSelect, showKind, empty }) {
+function ExpenseList({ expenses, paycheck, onChanged, onTagSelect, showKind, empty }) {
   if (expenses.length === 0) return <EmptyList text={empty || "Nothing here yet."} />;
 
   return (
@@ -53,6 +55,7 @@ function ExpenseList({ expenses, onChanged, onTagSelect, showKind, empty }) {
         <ExpenseRow
           key={expense.id}
           expense={expense}
+          paycheck={paycheck}
           showKind={showKind}
           onTagSelect={onTagSelect}
           onChanged={onChanged}
@@ -250,7 +253,7 @@ function CreditUtilization({ cards }) {
   );
 }
 
-function ExpenseTabs({ expenses, monthSpending, spending, paycheck, onChanged }) {
+function ExpenseTabs({ expenses, monthSpending, spending, transfers = [], paycheck, onChanged }) {
   const [tab, setTab] = useState("subscriptions");
   const [tagId, setTagId] = useState(null);
   const [frequency, setFrequency] = useState("");
@@ -267,6 +270,7 @@ function ExpenseTabs({ expenses, monthSpending, spending, paycheck, onChanged })
     bills: expenses.filter((expense) => !expense.kind || expense.kind === "BILL"),
     loans: expenses.filter((expense) => expense.kind === "LOAN"),
     creditCards: expenses.filter((expense) => expense.kind === "CREDIT_CARD"),
+    apps: expenses.filter((expense) => expense.kind === "PAYMENT_APP"),
   };
   const counts = {
     ...Object.fromEntries(Object.entries(groups).map(([key, value]) => [key, value.length])),
@@ -363,6 +367,7 @@ function ExpenseTabs({ expenses, monthSpending, spending, paycheck, onChanged })
             {visible.length > 0 && (
               <ExpenseList
                 expenses={visible}
+                paycheck={paycheck}
                 onChanged={onChanged}
                 onTagSelect={chooseTag}
                 showKind
@@ -390,9 +395,18 @@ function ExpenseTabs({ expenses, monthSpending, spending, paycheck, onChanged })
             ) : (
               <ExpenseList
                 expenses={visible}
+                paycheck={paycheck}
                 onChanged={onChanged}
                 onTagSelect={chooseTag}
                 empty={activeTab?.empty}
+              />
+            )}
+            {tab === "apps" && (
+              <TransferList
+                transfers={transfers}
+                expenses={expenses}
+                paycheck={paycheck}
+                onChanged={onChanged}
               />
             )}
           </>
@@ -425,8 +439,8 @@ function PlusIcon() {
   );
 }
 
-export function DashboardView({ name, expenses, paycheck, spending, onChanged }) {
-  const summary = leftoverSummary({ paycheck, expenses, spending });
+export function DashboardView({ name, expenses, paycheck, spending, transfers = [], onChanged }) {
+  const summary = leftoverSummary({ paycheck, expenses, spending, transfers });
   const monthSpending = spending.filter((item) => isInMonth(item.spent_on));
   const firstName = String(name || "").trim().split(/\s+/)[0];
 
@@ -457,10 +471,12 @@ export function DashboardView({ name, expenses, paycheck, spending, onChanged })
           summary={summary}
           expenses={expenses}
           spending={spending}
+          transfers={transfers}
         />
         <ExpenseTabs
           expenses={expenses}
           spending={spending}
+          transfers={transfers}
           monthSpending={monthSpending}
           paycheck={paycheck}
           onChanged={onChanged}
@@ -474,21 +490,26 @@ export default function Container() {
   const [expenses, setExpenses] = useState(null);
   const [paycheck, setPaycheck] = useState(null);
   const [spending, setSpending] = useState([]);
+  const [transfers, setTransfers] = useState([]);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
 
   const loadDashboard = async () => {
-    const [expensesResult, paycheckResult, spendingResult] = await Promise.all([
+    const [expensesResult, paycheckResult, spendingResult, transfersResult] = await Promise.all([
       loadExpenses(),
       supabase
         .from("paychecks")
         .select("amount, schedule, next_payday, payday_one, payday_two")
         .maybeSingle(),
       loadSpending(),
+      loadTransfers(),
     ]);
 
     const queryError =
-      expensesResult.error || paycheckResult.error || spendingResult.error;
+      expensesResult.error ||
+      paycheckResult.error ||
+      spendingResult.error ||
+      transfersResult.error;
 
     if (queryError) {
       setError(queryError.message);
@@ -499,6 +520,7 @@ export default function Container() {
     setExpenses(expensesResult.data || []);
     setPaycheck(paycheckResult.data);
     setSpending(spendingResult.data || []);
+    setTransfers(transfersResult.data || []);
   };
 
   useEffect(() => {
@@ -538,6 +560,7 @@ export default function Container() {
       expenses={expenses}
       paycheck={paycheck}
       spending={spending}
+      transfers={transfers}
       onChanged={loadDashboard}
     />
   );

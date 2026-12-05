@@ -77,6 +77,38 @@ export function loadSpending() {
   );
 }
 
+const TRANSFER_FIELDS =
+  "id, expense_id, direction, amount, transferred_on, counterparty, reason";
+const TRANSFER_FIELDS_PLAIN = "id, expense_id, direction, amount, transferred_on";
+
+function missingTransferNotes(error) {
+  return /counterparty|reason/i.test(`${error?.message || ""} ${error?.details || ""}`);
+}
+
+export async function loadTransfers() {
+  let result = await supabase
+    .from("transfers")
+    .select(TRANSFER_FIELDS)
+    .order("transferred_on", { ascending: false });
+
+  if (result.error && missingTransferNotes(result.error)) {
+    result = await supabase
+      .from("transfers")
+      .select(TRANSFER_FIELDS_PLAIN)
+      .order("transferred_on", { ascending: false });
+  }
+
+  if (result.error) {
+    const message = `${result.error.message || ""} ${result.error.details || ""}`;
+    if (result.error.code === "PGRST205" || /transfers/i.test(message)) {
+      return { data: [], error: null };
+    }
+    return { data: [], error: result.error };
+  }
+
+  return { data: result.data || [], error: null };
+}
+
 export async function loadExpense(id) {
   let tagged = await supabase.from("expenses").select(EXPENSE_FIELDS).eq("id", id).maybeSingle();
 

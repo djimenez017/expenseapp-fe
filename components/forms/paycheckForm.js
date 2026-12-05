@@ -1,12 +1,25 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/router";
-import Input from "./formComponents/input";
-import OptionSelect from "./formComponents/OptionSelect";
-import Submit from "./formComponents/Submit";
-import Loading from "../UI/Loading";
 import { supabase } from "../lib/supabase";
 import ensureProfile from "../lib/ensureProfile";
 import { PAY_SCHEDULES } from "../lib/expenseOptions";
+import { SettingsRow } from "../profile/settingsGroup";
+
+const valueField =
+  "w-40 max-w-[55%] bg-transparent text-right text-[15px] text-ink outline-none placeholder:text-muted";
+
+const selectField = `${valueField} appearance-none bg-[length:10px] bg-[right_center] bg-no-repeat pr-4 bg-[url('data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2012%208%27%3E%3Cpath%20fill=%27%236f6a62%27%20d=%27M1%201l5%205%205-5%27/%3E%3C/svg%3E')]`;
+
+function FieldRow({ id, label, children }) {
+  return (
+    <SettingsRow>
+      <label htmlFor={id} className="flex min-h-12 items-center justify-between gap-4 px-4 py-2.5">
+        <span className="text-[15px]">{label}</span>
+        {children}
+      </label>
+    </SettingsRow>
+  );
+}
 
 export default function PaycheckForm({ redirectTo = "/dashboard" }) {
   const router = useRouter();
@@ -114,83 +127,106 @@ export default function PaycheckForm({ redirectTo = "/dashboard" }) {
     setSaved(true);
   };
 
-  if (loading || saving) return <Loading />;
-
   return (
-    <>
-      {error && <p className="mb-4 text-sm text-danger">{error}</p>}
-      {saved && <p className="mb-4 text-sm font-bold text-green">Paycheck saved.</p>}
-      <form onSubmit={savePaycheck} autoComplete="off" className="panel">
-        <Input
-          htmlFor="paycheckAmount"
-          id="paycheckAmount"
-          type="number"
-          name="amount"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          placeholder="0.00"
-          step="0.01"
-          min="0"
-          max="9999999999.99"
-          pattern="\d+(\.\d{1,2})?"
-        >
-          Take-home amount
-        </Input>
-        <OptionSelect
-          htmlFor="schedule"
-          name="schedule"
-          id="schedule"
-          value={schedule}
-          onChange={(e) => setSchedule(e.target.value)}
-          options={PAY_SCHEDULES}
-        >
-          How often you&apos;re paid
-        </OptionSelect>
-        {schedule === "SEMIMONTHLY" ? (
-          <div className="grid gap-x-4 sm:grid-cols-2">
-            <Input
-              htmlFor="paydayOne"
-              id="paydayOne"
-              type="number"
-              name="paydayOne"
-              value={paydayOne}
-              min="1"
-              max="31"
-              step="1"
-              onChange={(e) => setPaydayOne(e.target.value)}
-              placeholder="5"
-            >
-              First payday, day of the month
-            </Input>
-            <Input
-              htmlFor="paydayTwo"
-              id="paydayTwo"
-              type="number"
-              name="paydayTwo"
-              value={paydayTwo}
-              min="1"
-              max="31"
-              step="1"
-              onChange={(e) => setPaydayTwo(e.target.value)}
-              placeholder="20"
-            >
-              Second payday, day of the month
-            </Input>
-          </div>
+    <section className="space-y-2" aria-labelledby="paycheck-heading">
+      <h2 id="paycheck-heading" className="px-4 text-sm font-semibold text-muted">
+        Paycheck
+      </h2>
+      {error && <p className="px-4 text-sm text-danger">{error}</p>}
+      {saved && <p className="px-4 text-sm font-semibold text-green">Paycheck saved.</p>}
+      <form onSubmit={savePaycheck} autoComplete="off" className="overflow-hidden rounded-2xl border border-line bg-white">
+        {loading ? (
+          <p className="px-4 py-3 text-sm text-muted">Loading paycheck…</p>
         ) : (
-          <Input
-            htmlFor="nextPayday"
-            id="nextPayday"
-            type="date"
-            name="nextPayday"
-            value={nextPayday}
-            onChange={(e) => setNextPayday(e.target.value)}
-          >
-            Next payday
-          </Input>
+          <>
+            <FieldRow id="paycheckAmount" label="Take-home amount">
+              <input
+                id="paycheckAmount"
+                type="number"
+                name="amount"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="0.00"
+                step="0.01"
+                min="0"
+                max="9999999999.99"
+                required
+                className={`${valueField} tabular-nums`}
+              />
+            </FieldRow>
+            <FieldRow id="schedule" label="How often">
+              <select
+                name="schedule"
+                id="schedule"
+                value={schedule}
+                onChange={(e) => setSchedule(e.target.value)}
+                className={selectField}
+              >
+                {PAY_SCHEDULES.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </FieldRow>
+            {schedule === "SEMIMONTHLY" ? (
+              <>
+                <FieldRow id="paydayOne" label="First payday">
+                  <input
+                    id="paydayOne"
+                    type="number"
+                    name="paydayOne"
+                    value={paydayOne}
+                    min="1"
+                    max="31"
+                    step="1"
+                    required
+                    onChange={(e) => setPaydayOne(e.target.value)}
+                    placeholder="5"
+                    className={`${valueField} tabular-nums`}
+                  />
+                </FieldRow>
+                <FieldRow id="paydayTwo" label="Second payday">
+                  <input
+                    id="paydayTwo"
+                    type="number"
+                    name="paydayTwo"
+                    value={paydayTwo}
+                    min="1"
+                    max="31"
+                    step="1"
+                    required
+                    onChange={(e) => setPaydayTwo(e.target.value)}
+                    placeholder="20"
+                    className={`${valueField} tabular-nums`}
+                  />
+                </FieldRow>
+              </>
+            ) : (
+              <FieldRow id="nextPayday" label="Next payday">
+                <input
+                  id="nextPayday"
+                  type="date"
+                  name="nextPayday"
+                  value={nextPayday}
+                  required
+                  onChange={(e) => setNextPayday(e.target.value)}
+                  className={valueField}
+                />
+              </FieldRow>
+            )}
+            <SettingsRow>
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex min-h-12 w-full items-center justify-center px-4 text-[15px] font-semibold text-green transition hover:bg-paper disabled:opacity-60"
+              >
+                {saving ? "Saving…" : "Save paycheck"}
+              </button>
+            </SettingsRow>
+          </>
         )}
-        <Submit>Save paycheck</Submit>
       </form>
-    </>
+    </section>
   );
 }

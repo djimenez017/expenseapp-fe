@@ -1,13 +1,22 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { supabase } from "../lib/supabase";
-import { formatDollars, formatDueDay, nextDueDate } from "../lib/leftover";
+import ensureProfile from "../lib/ensureProfile";
+import { syncSpendingTags } from "../lib/tags";
+import {
+  dateOnDisplayedCheck,
+  formatDollars,
+  formatDueDay,
+  nextDueDate,
+  paymentOnCurrentCheck,
+} from "../lib/leftover";
 import {
   EXPENSE_FREQUENCIES,
   EXPENSE_KINDS,
   aboveRecommendedUse,
   cardUtilization,
   formatUtilization,
+  isPaymentApp,
   tracksBalance,
 } from "../lib/expenseOptions";
 import TagChips from "../tags/tagChips";
@@ -33,7 +42,13 @@ export function MetaLine({ parts }) {
   );
 }
 
+function entryName(name, suffix) {
+  const base = String(name || "").trim() || "Expense";
+  return `${base.slice(0, 120 - suffix.length).trimEnd()}${suffix}`;
+}
+
 function duePhrase(kind, frequency, date) {
+  if (isPaymentApp(kind)) return "";
   if (frequency === "DAILY") return "Every day";
   if (!date) return "";
   const when = formatDueDay(date);
@@ -42,11 +57,26 @@ function duePhrase(kind, frequency, date) {
   return `Due ${when}`;
 }
 
-export default function ExpenseRow({ expense, showKind, onTagSelect, onChanged }) {
-  const [busy, setBusy] = useState(false);
+function roundMoney(value) {
+  return Math.round(Number(value) * 100) / 100;
+}
+
+function noteText(value, max) {
+  const text = String(value || "").trim().replace(/\s+/g, " ");
+  if (!text) return null;
+  return text.slice(0, max);
+}
+
+export default function ExpenseRow({ expense, paycheck, showKind, onTagSelect, onChanged }) {
+  const [pending, setPending] = useState("");
   const [error, setError] = useState("");
+  const [transferAmount, setTransferAmount] = useState("");
+  const [transferWho, setTransferWho] = useState("");
+  const [transferReason, setTransferReason] = useState("");
+  const busy = pending !== "";
 
   const kind = expense.kind || "BILL";
+  const paymentApp = isPaymentApp(kind);
   const balance =
     expense.remaining_balance == null || expense.remaining_balance === ""
       ? null
@@ -61,27 +91,173 @@ export default function ExpenseRow({ expense, showKind, onTagSelect, onChanged }
     EXPENSE_FREQUENCIES.find((item) => item.value === expense.frequency)?.label || expense.frequency;
   const due = duePhrase(kind, expense.frequency, nextDueDate(expense));
 
-  const recordPayment = async () => {
-    setBusy(true);
+  const applyPayment = async (paid, pendingKey, suffix) => {
+    const effect = paymentOnCurrentCheck({ paycheck, expense, payment: paid });
+    setPending(pendingKey);
     setError("");
 
-    const nextBalance = Math.max(0, Math.round((balance - Number(expense.amount)) * 100) / 100);
+    let spendingId = null;
+
+    if (effect.amount > 0) {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        setPending("");
+        setError("Not signed in");
+        return;
+      }
+
+      const profileError = await ensureProfile(user);
+      if (profileError) {
+        setPending("");
+        setError(profileError.message);
+        return;
+      }
+
+      const { data: created, error: insertError } = await supabase
+        .from("spending")
+        .insert({
+          user_id: user.id,
+          name: entryName(expense.name, suffix),
+          amount: effect.amount,
+          spent_on: effect.spentOn,
+        })
+        .select("id")
+        .single();
+
+      if (insertError) {
+        setPending("");
+        setError(insertError.message);
+        return;
+      }
+
+      spendingId = created.id;
+      const tagNames = (expense.tags || []).map((tag) => tag.name).filter(Boolean);
+      if (tagNames.length > 0) {
+        const tagError = await syncSpendingTags(user.id, spendingId, tagNames);
+        if (tagError) {
+          await supabase.from("spending").delete().eq("id", spendingId);
+          setPending("");
+          setError(tagError.message);
+          return;
+        }
+      }
+    }
+
+    const { error: updateError } = await supabase
+      .from("expenses")
+      .update({ remaining_balance: effect.nextBalance })
+      .eq("id", expense.id);
+
+    if (updateError) {
+      if (spendingId) await supabase.from("spending").delete().eq("id", spendingId);
+      setPending("");
+      setError(updateError.message);
+      return;
+    }
+
+    setPending("");
+    if (onChanged) onChanged();
+  };
+
+  const recordPayment = () => applyPayment(Number(expense.amount), "payment", " payment");
+
+  const payOff = () => {
+    const owed = Math.round(balance * 100) / 100;
+    if (owed <= 0) return;
+
+    const confirmed = window.confirm(
+      `Pay off ${expense.name} for ${formatDollars(owed)}? This logs it in Spending and clears the balance.`
+    );
+    if (!confirmed) return;
+
+    return applyPayment(owed, "payoff", " payoff");
+  };
+
+  const recordTransfer = async (direction) => {
+    const amount = roundMoney(parseFloat(transferAmount));
+    if (!amount || amount <= 0) {
+      setError("Enter an amount.");
+      return;
+    }
+
+    const current = balance == null ? 0 : balance;
+    const nextBalance = roundMoney(direction === "SENT" ? current - amount : current + amount);
+    if (nextBalance < 0) {
+      setError("That is more than the balance.");
+      return;
+    }
+
+    setPending(direction === "SENT" ? "sent" : "received");
+    setError("");
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      setPending("");
+      setError("Sign in again to record this.");
+      return;
+    }
+
+    const profileError = await ensureProfile(user);
+    if (profileError) {
+      setPending("");
+      setError(profileError.message);
+      return;
+    }
+
+    const { data: created, error: insertError } = await supabase
+      .from("transfers")
+      .insert({
+        user_id: user.id,
+        expense_id: expense.id,
+        direction,
+        amount,
+        transferred_on: dateOnDisplayedCheck(paycheck),
+        counterparty: noteText(transferWho, 80),
+        reason: noteText(transferReason, 120),
+      })
+      .select("id")
+      .single();
+
+    if (insertError) {
+      setPending("");
+      setError(
+        /counterparty|reason/i.test(insertError.message)
+          ? "Run the latest SQL migration to save who this was with, then try again."
+          : /transfers|schema cache/i.test(insertError.message)
+            ? "Payment apps are not set up yet. Run the latest SQL migration, then try again."
+            : insertError.message
+      );
+      return;
+    }
+
     const { error: updateError } = await supabase
       .from("expenses")
       .update({ remaining_balance: nextBalance })
       .eq("id", expense.id);
 
-    setBusy(false);
-
     if (updateError) {
+      await supabase.from("transfers").delete().eq("id", created.id);
+      setPending("");
       setError(updateError.message);
       return;
     }
 
+    setTransferAmount("");
+    setTransferWho("");
+    setTransferReason("");
+    setPending("");
     if (onChanged) onChanged();
   };
 
-  const balanceText = paidOff
+  const balanceText = paymentApp
+    ? `${formatDollars(balance || 0)} balance`
+    : paidOff
     ? "Paid off"
     : balance == null
     ? null
@@ -115,18 +291,76 @@ export default function ExpenseRow({ expense, showKind, onTagSelect, onChanged }
               },
             ]}
           />
-          {(expense.tags?.length > 0 || canRecordPayment) && (
+          {(expense.tags?.length > 0 || canRecordPayment || paymentApp) && (
             <div className="relative z-10 mt-2 flex flex-wrap items-center gap-2">
               <TagChips tags={expense.tags} onSelect={onTagSelect} />
+              {paymentApp && (
+                <>
+                  <input
+                    type="number"
+                    aria-label={`Amount for ${expense.name}`}
+                    placeholder="0.00"
+                    value={transferAmount}
+                    onChange={(event) => setTransferAmount(event.target.value)}
+                    step="0.01"
+                    min="0"
+                    className="w-24 rounded-full border border-line bg-white px-3 py-1 text-sm text-ink"
+                  />
+                  <input
+                    type="text"
+                    aria-label={`Who for ${expense.name}`}
+                    placeholder="Who"
+                    value={transferWho}
+                    maxLength={80}
+                    onChange={(event) => setTransferWho(event.target.value)}
+                    className="w-36 rounded-full border border-line bg-white px-3 py-1 text-sm text-ink"
+                  />
+                  <input
+                    type="text"
+                    aria-label={`Reason for ${expense.name}`}
+                    placeholder="Reason (optional)"
+                    value={transferReason}
+                    maxLength={120}
+                    onChange={(event) => setTransferReason(event.target.value)}
+                    className="w-44 rounded-full border border-line bg-white px-3 py-1 text-sm text-ink"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => recordTransfer("RECEIVED")}
+                    className="rounded-full border border-green/30 px-3 py-1 text-xs font-bold text-green transition-colors hover:border-green hover:bg-green hover:text-white disabled:opacity-60"
+                  >
+                    {pending === "received" ? "Saving…" : "Received"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => recordTransfer("SENT")}
+                    className="rounded-full border border-ink/20 px-3 py-1 text-xs font-bold text-ink transition-colors hover:border-ink hover:bg-ink hover:text-white disabled:opacity-60"
+                  >
+                    {pending === "sent" ? "Saving…" : "Sent"}
+                  </button>
+                </>
+              )}
               {canRecordPayment && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={recordPayment}
-                  className="rounded-full border border-green/30 px-3 py-1 text-xs font-bold text-green transition-colors hover:border-green hover:bg-green hover:text-white disabled:opacity-60"
-                >
-                  {busy ? "Saving…" : `Record ${formatDollars(expense.amount)} payment`}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={recordPayment}
+                    className="rounded-full border border-green/30 px-3 py-1 text-xs font-bold text-green transition-colors hover:border-green hover:bg-green hover:text-white disabled:opacity-60"
+                  >
+                    {pending === "payment" ? "Saving…" : `Record ${formatDollars(expense.amount)} payment`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={payOff}
+                    className="rounded-full border border-line bg-white px-3 py-1 text-xs font-bold text-ink transition-colors hover:border-ink hover:bg-ink hover:text-white disabled:opacity-60"
+                  >
+                    {pending === "payoff" ? "Saving…" : `Pay off ${formatDollars(balance)}`}
+                  </button>
+                </>
               )}
             </div>
           )}
@@ -134,8 +368,10 @@ export default function ExpenseRow({ expense, showKind, onTagSelect, onChanged }
         </div>
         <p className="hidden text-sm text-muted md:block">{due}</p>
         <div className="shrink-0 text-right">
-          <p className="font-semibold tabular-nums text-ink">{formatDollars(expense.amount)}</p>
-          <p className="text-xs text-muted">{schedule}</p>
+          <p className="font-semibold tabular-nums text-ink">
+            {formatDollars(paymentApp ? balance || 0 : expense.amount)}
+          </p>
+          <p className="text-xs text-muted">{paymentApp ? "Balance" : schedule}</p>
         </div>
       </div>
     </li>

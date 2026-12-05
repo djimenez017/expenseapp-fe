@@ -82,14 +82,14 @@ function PeriodSelect({ periods, value, onChange }) {
   );
 }
 
-export default function GraphsView({ expenses, paycheck, spending }) {
+export default function GraphsView({ expenses, paycheck, spending, transfers = [] }) {
   const [periodKey, setPeriodKey] = useState("");
   const periods = categoryPeriods(paycheck, spending);
   const current = periods.find((period) => period.current) || periods[0];
   const selected = periods.find((period) => payPeriodKey(period) === periodKey) || current;
   const categories = selected ? spendingByCategory(spendingForPeriod(spending, selected)) : [];
   const periodBars = spendingByPeriod(paycheck, spending);
-  const split = currentCheckSplit({ paycheck, expenses, spending });
+  const split = currentCheckSplit({ paycheck, expenses, spending, transfers });
 
   return (
     <div className="space-y-5">

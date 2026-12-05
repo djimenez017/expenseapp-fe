@@ -7,7 +7,19 @@ import Loading from "../components/UI/Loading";
 import BackLink from "../components/UI/BackLink";
 import PaycheckForm from "../components/forms/paycheckForm";
 import DeleteAccount from "../components/profile/deleteAccount";
+import RenameTags from "../components/profile/renameTags";
+import { SettingsGroup, SettingsRow } from "../components/profile/settingsGroup";
 import { supabase } from "../components/lib/supabase";
+
+function initials(name, email) {
+  const parts = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return String(email || "?").slice(0, 2).toUpperCase();
+}
 
 export default function Profile() {
   const [account, setAccount] = useState(null);
@@ -56,23 +68,31 @@ export default function Profile() {
   return (
     <Session>
       <Navigation />
-      <main className="board space-y-5">
-        <div>
-          <BackLink />
-          <Title>Profile</Title>
-        </div>
-        {error && <p className="panel text-danger">{error}</p>}
+      <main className="mx-auto w-full max-w-xl px-4 py-6 sm:px-6 sm:py-8">
+        <BackLink />
+        <Title>Profile</Title>
+        {error && <p className="mt-6 rounded-2xl border border-line bg-white px-4 py-3 text-danger">{error}</p>}
         {!account && !error && <Loading />}
         {account && (
-          <div className="grid items-start gap-5 lg:grid-cols-2">
-            <section className="panel" aria-label="Account">
-              <h2 className="text-xl font-semibold">{account.fullName}</h2>
-              <p className="mt-1 break-all text-muted">{account.email}</p>
-            </section>
-            <section className="space-y-3 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-              <h2 className="text-lg font-semibold">Paycheck</h2>
-              <PaycheckForm redirectTo={null} />
-            </section>
+          <div className="mt-6 space-y-8">
+            <SettingsGroup>
+              <SettingsRow>
+                <div className="flex items-center gap-3 px-4 py-3">
+                  <span
+                    aria-hidden="true"
+                    className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-green text-lg font-semibold text-white"
+                  >
+                    {initials(account.fullName, account.email)}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-lg font-semibold">{account.fullName}</p>
+                    <p className="truncate text-sm text-muted">{account.email}</p>
+                  </div>
+                </div>
+              </SettingsRow>
+            </SettingsGroup>
+            <PaycheckForm redirectTo={null} />
+            <RenameTags />
             <DeleteAccount email={account.email} />
           </div>
         )}

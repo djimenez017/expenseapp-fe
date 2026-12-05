@@ -15,6 +15,7 @@ const KIND_LABEL = {
   SUBSCRIPTION: "Subscription",
   LOAN: "Loan",
   CREDIT_CARD: "Credit card",
+  PAYMENT_APP: "Payment app",
 };
 
 function ChargeList({ charges }) {
@@ -150,7 +151,9 @@ function checkExplanation(check) {
   const until = formatShortDate(check.payday);
   const future = startOfDay(check.received) > startOfDay(new Date());
   const spending = check.spending ? ` and purchases logged since ${from}` : "";
-  return `This paycheck ${future ? "arrives" : "arrived"} on ${from} and lasts until ${until}. The amount left is the paycheck minus bills due before ${until}${spending}.`;
+  const sent = check.sent ? `, minus ${formatDollars(check.sent)} sent` : "";
+  const received = check.incoming ? `, plus ${formatDollars(check.incoming)} received` : "";
+  return `This paycheck ${future ? "arrives" : "arrived"} on ${from} and lasts until ${until}. The amount left is the paycheck minus bills due before ${until}${spending}${sent}${received}.`;
 }
 
 function monthPayPhrase(schedule) {
@@ -177,6 +180,47 @@ function Chevron({ open }) {
         strokeLinejoin="round"
       />
     </svg>
+  );
+}
+
+function TransferTotal({ id, label, hint, amount, count }) {
+  if (!amount) return null;
+  return (
+    <div className="flex items-baseline justify-between gap-3 border-t border-line py-2.5 text-sm">
+      <span className="min-w-0">
+        <span className="flex items-center">
+          <span className="font-semibold">{label}</span>
+          <Hint id={id} label={`What ${label.toLowerCase()} means`}>
+            {hint}
+          </Hint>
+        </span>
+        <span className="block text-muted">
+          {count} {count === 1 ? "transfer" : "transfers"} since this paycheck
+        </span>
+      </span>
+      <span className="shrink-0 font-semibold tabular-nums">{formatDollars(amount)}</span>
+    </div>
+  );
+}
+
+function CheckTransfers({ check, idPrefix }) {
+  return (
+    <>
+      <TransferTotal
+        id={`${idPrefix}-sent`}
+        label="Sent"
+        hint="Money sent from a payment app since this paycheck. It comes out of the amount left."
+        amount={check.sent}
+        count={check.sentCount}
+      />
+      <TransferTotal
+        id={`${idPrefix}-received`}
+        label="Received"
+        hint="Money received in a payment app since this paycheck. It is added to the amount left."
+        amount={check.incoming}
+        count={check.incomingCount}
+      />
+    </>
   );
 }
 
@@ -274,6 +318,7 @@ function CurrentCheck({ check, paycheck }) {
           amount={check.spending}
           count={check.spendingCount}
         />
+        <CheckTransfers check={check} idPrefix={`current-${check.payday.getTime()}`} />
       </div>
     </div>
   );
@@ -319,14 +364,15 @@ function OtherCheck({ check }) {
         amount={check.spending}
         count={check.spendingCount}
       />
+      <CheckTransfers check={check} idPrefix={`other-${check.payday.getTime()}`} />
     </div>
   );
 }
 
-export function PaycheckCheck({ paycheck, expenses, spending }) {
+export function PaycheckCheck({ paycheck, expenses, spending, transfers = [] }) {
   if (!paycheck) return null;
 
-  const breakdown = paycheckBreakdown({ paycheck, expenses, spending });
+  const breakdown = paycheckBreakdown({ paycheck, expenses, spending, transfers });
   if (!breakdown) {
     return (
       <div className="space-y-3">
@@ -355,6 +401,7 @@ export function PaycheckCheck({ paycheck, expenses, spending }) {
           amount={breakdown.spending}
           count={breakdown.spendingCount}
         />
+        <CheckTransfers check={breakdown} idPrefix="details" />
       </div>
     </div>
   );
@@ -372,7 +419,7 @@ function SetupPrompt({ text, action }) {
   );
 }
 
-export default function PaycheckSummary({ paycheck, summary, expenses, spending = [] }) {
+export default function PaycheckSummary({ paycheck, summary, expenses, spending = [], transfers = [] }) {
   if (!paycheck) {
     return (
       <SetupPrompt
@@ -382,7 +429,7 @@ export default function PaycheckSummary({ paycheck, summary, expenses, spending 
     );
   }
 
-  const checks = checksThisMonth(paycheck, expenses, new Date(), spending);
+  const checks = checksThisMonth(paycheck, expenses, new Date(), spending, transfers);
   const now = new Date();
   const monthLabel = now.toLocaleDateString("en-US", { month: "long" });
 
@@ -407,24 +454,17 @@ export default function PaycheckSummary({ paycheck, summary, expenses, spending 
       {others.map((check) => (
         <OtherCheck key={check.payday.getTime()} check={check} />
       ))}
-      <dl className="grid grid-cols-2 border-t border-line bg-paper/40">
+      <dl className="border-t border-line bg-paper/40">
         <div className="px-4 py-3 sm:px-5">
           <dt className="flex items-start text-sm text-muted">
             <span className="pt-0.5">Left in {monthLabel}</span>
             <Hint id="left-month" label="What left this month means" placement="above" compact>
-              {monthPayPhrase(paycheck.schedule)}, minus your usual bills for a month, minus purchases logged in {monthLabel}.
+              {monthPayPhrase(paycheck.schedule)}, minus your usual bills for a month, minus purchases logged in {monthLabel}
+              {summary.incomingMonth ? `, plus ${formatDollars(summary.incomingMonth)} received` : ""}
+              {summary.sentMonth ? `, minus ${formatDollars(summary.sentMonth)} sent` : ""}.
             </Hint>
           </dt>
           <dd className="font-semibold tabular-nums">{formatDollars(summary.leftoverMonth)}</dd>
-        </div>
-        <div className="border-l border-line px-4 py-3 sm:px-5">
-          <dt className="flex items-start text-sm text-muted">
-            <span className="pt-0.5">Left in {now.getFullYear()}</span>
-            <Hint id="left-year" label="What left this year means" placement="above" align="end" compact>
-              Every paycheck in {now.getFullYear()}, minus your bills for the whole year, minus purchases logged in {now.getFullYear()}.
-            </Hint>
-          </dt>
-          <dd className="font-semibold tabular-nums">{formatDollars(summary.leftoverYear)}</dd>
         </div>
       </dl>
       <p className="border-t border-line px-4 py-2.5 text-xs text-muted sm:px-5">
